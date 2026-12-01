@@ -1,7 +1,7 @@
 use anyhow::Result;
 use gettextrs::gettext;
 use html2pango;
-use image::{ImageFormat, imageops::FilterType};
+use image::{DynamicImage, ImageFormat, imageops::FilterType};
 use log::*;
 use nix_data_xinux::config::configfile::NixDataConfig;
 use relm4::{
@@ -37,6 +37,7 @@ use crate::{
                 InstallAsyncHandler, InstallAsyncHandlerInit, InstallAsyncHandlerMsg,
             },
         },
+        screenshots::screenshots_page::ScreenshotsPage,
         window::{
             AppMsg, INSTALLED_PACKAGES_STATE, NIX_DATA_CONFIG_STATE, ONLINE_STATE, SystemPkgs,
         },
@@ -93,6 +94,9 @@ pub struct PackagePageModel {
     latest_release: FactoryVecDeque<ReleaseItem>,
     #[tracker::no_eq]
     install_worker: WorkerController<InstallAsyncHandler>,
+
+    #[tracker::no_eq]
+    screenshots_page: Controller<ScreenshotsPage>,
 
     #[tracker::no_eq]
     releases_dialog: Option<Connector<ReleasesDialog>>,
@@ -254,655 +258,664 @@ impl AsyncComponent for PackagePageModel {
                 #[wrap(Some)]
                 #[local_ref]
                 set_child = toast_overlay -> adw::ToastOverlay {
-                    gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-                        adw::HeaderBar {
-                            #[name = "install_type_button"]
-                            pack_end = &gtk::MenuButton {
-                                #[watch]
-                                set_visible: model.system_package_type != SystemPkgs::None,
+                    gtk::Overlay {
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            adw::HeaderBar {
+                                #[name = "install_type_button"]
+                                pack_end = &gtk::MenuButton {
+                                    #[watch]
+                                    set_visible: model.system_package_type != SystemPkgs::None,
 
-                                #[watch]
-                                set_label: &match model.install_type {
-                                    InstallType::User =>  gettext("User (nix profile)"),
-                                    InstallType::System => gettext("System (configuration.nix)"),
-                                },
-
-                                #[wrap(Some)]
-                                set_popover = &gtk::PopoverMenu::from_model(Some(&installtype)) {}
-                            }
-                        },
-                        #[name = "content"]
-                        gtk::ScrolledWindow {
-                            set_vexpand: true,
-                            set_hexpand: true,
-                            set_hscrollbar_policy: gtk::PolicyType::Never,
-                            set_vscrollbar_policy: gtk::PolicyType::Automatic,
-                            set_vadjustment: gtk::Adjustment::NONE,
-                            gtk::Box {
-                                set_orientation: gtk::Orientation::Vertical,
-                                adw::Clamp {
-                                    set_maximum_size: 1000,
-                                    set_halign: gtk::Align::Fill,
-                                    set_valign: gtk::Align::Start,
-
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_margin_horizontal: 10,
-                                        set_margin_bottom: 20,
-                                        // Details box
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_spacing: 10,
-                                            set_margin_all: 15,
-                                            #[local_ref]
-                                            append = package_icon -> gtk::Image {
-                                                add_css_class: "icon-dropshadow",
-                                                set_halign: gtk::Align::Start,
-                                            },
-                                            gtk::FlowBox {
-                                                set_halign: gtk::Align::Fill,
-                                                set_orientation: gtk::Orientation::Horizontal,
-                                                set_min_children_per_line: 1,
-                                                set_max_children_per_line: 2,
-                                                set_selection_mode: gtk::SelectionMode::None,
-                                                // Details
-                                                append = &gtk::FlowBoxChild {
-                                                    set_can_target: false,
-                                                    gtk::Box {
-                                                        set_halign: gtk::Align::Fill,
-                                                        set_valign: gtk::Align::Center,
-                                                        set_hexpand: true,
-                                                        set_orientation: gtk::Orientation::Vertical,
-                                                        set_spacing: 6,
-                                                        gtk::Label {
-                                                            add_css_class: "title-1",
-                                                            set_halign: gtk::Align::Start,
-                                                            set_lines: 2,
-                                                            set_ellipsize: pango::EllipsizeMode::End,
-                                                            set_wrap: true,
-                                                            set_wrap_mode: pango::WrapMode::WordChar,
-                                                            set_natural_wrap_mode: gtk::NaturalWrapMode::Word,
-                                                            #[watch]
-                                                            set_label: &model.name,
-                                                        },
-                                                        gtk::Label {
-                                                            add_css_class: "dim-label",
-                                                            add_css_class: "heading",
-                                                            set_halign: gtk::Align::Start,
-                                                            set_lines: 2,
-                                                            set_ellipsize: pango::EllipsizeMode::End,
-                                                            set_wrap: true,
-                                                            set_wrap_mode: pango::WrapMode::WordChar,
-                                                            set_natural_wrap_mode: gtk::NaturalWrapMode::Word,
-                                                            #[watch]
-                                                            set_label: &model.package,
-                                                        },
-                                                        gtk::Label {
-                                                            add_css_class: "dim-label",
-                                                            set_halign: gtk::Align::Start,
-                                                            set_ellipsize: pango::EllipsizeMode::End,
-                                                            set_wrap: true,
-                                                            set_wrap_mode: pango::WrapMode::WordChar,
-                                                            set_natural_wrap_mode: gtk::NaturalWrapMode::Word,
-                                                            #[watch]
-                                                            set_label: &model.version.clone().unwrap_or_else(||  gettext("Unknown").to_string()),
-                                                        },
-                                                    },
-                                                },
-
-                                                // Install options
-                                                #[name(install_options_large)]
-                                                append = &gtk::FlowBoxChild {
-                                                    set_halign: gtk::Align::End,
-                                                    gtk::Box {
-                                                        set_halign: gtk::Align::End,
-                                                        set_spacing: 5,
-                                                        #[name(install_stack)]
-                                                        if model.work_queue.iter().any(|x| x.package == model.package && x.install_type == model.install_type) {
-                                                            gtk::Box {
-                                                                set_halign: gtk::Align::End,
-                                                                set_valign: gtk::Align::Center,
-                                                                set_spacing: 10,
-                                                                gtk::Button {
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Center,
-                                                                    add_css_class: "pill",
-                                                                    set_width_request: 105,
-                                                                    set_sensitive: false,
-                                                                    gtk::Box {
-                                                                        set_halign: gtk::Align::Center,
-                                                                        set_spacing: 10,
-                                                                        gtk::Spinner {
-                                                                            set_spinning: true,
-                                                                            set_size_request: (24, 24),
-                                                                            set_can_focus: false,
-                                                                        },
-                                                                        gtk::Label {
-                                                                            set_label: &gettext("Installing..."),
-                                                                        },
-                                                                    }
-                                                                },
-                                                                gtk::Button {
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Fill,
-                                                                    add_css_class: "destructive-action",
-                                                                    add_css_class: "circular",
-                                                                    set_icon_name: "process-stop-symbolic",
-                                                                    set_width_request: 44,
-                                                                    connect_clicked[sender] => move |_| {
-                                                                        sender.input(PackageMessage::Cancel)
-                                                                    },
-                                                                }
-                                                            }
-                                                        } else if model.installed_packages.contains(&model.package) {
-                                                            gtk::Box {
-                                                                set_halign: gtk::Align::End,
-                                                                set_valign: gtk::Align::Center,
-                                                                set_spacing: 10,
-                                                                gtk::Button {
-                                                                    #[watch]
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Center,
-                                                                    add_css_class: "pill",
-                                                                    set_width_request: 105,
-                                                                    #[watch]
-                                                                    set_label: &if model.launchable.is_some() { gettext("Open") } else { gettext("Installed") },
-                                                                    #[watch]
-                                                                    set_sensitive: model.launchable.is_some(),
-                                                                    connect_clicked[sender] => move |_| {
-                                                                        sender.input(PackageMessage::Launch)
-                                                                    }
-                                                                },
-                                                                gtk::Button {
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Fill,
-                                                                    add_css_class: "destructive-action",
-                                                                    add_css_class: "circular",
-                                                                    set_icon_name: "user-trash-symbolic",
-                                                                    set_width_request: 44,
-                                                                    connect_clicked[sender] => move |_| {
-                                                                        sender.input(PackageMessage::Remove)
-                                                                    }
-                                                                }
-                                                            }
-                                                        } else if !model.online {
-                                                            gtk::Box {
-                                                                set_spacing: 10,
-                                                                set_halign: gtk::Align::End,
-                                                                set_valign: gtk::Align::Center,
-                                                                gtk::Button {
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Center,
-                                                                    add_css_class: "error",
-                                                                    add_css_class: "pill",
-                                                                    set_width_request: 105,
-                                                                    set_label: &gettext("Offline"),
-                                                                    set_can_target: false,
-                                                                    set_can_focus: false,
-                                                                },
-                                                                gtk::Button {
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Fill,
-                                                                    add_css_class: "circular",
-                                                                    set_icon_name: "nsc-refresh-symbolic",
-                                                                    set_width_request: 44,
-                                                                    connect_clicked[sender] => move |_| {
-                                                                        let _ = sender.output(AppMsg::CheckNetwork);
-                                                                    }
-                                                                }
-                                                            }
-                                                        } else {
-                                                            gtk::Box {
-                                                                set_halign: gtk::Align::End,
-                                                                set_valign: gtk::Align::Center,
-                                                                set_spacing: 10,
-                                                                gtk::Button {
-                                                                    #[watch]
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Center,
-                                                                    add_css_class: "suggested-action",
-                                                                    add_css_class: "pill",
-                                                                    set_width_request: 105,
-                                                                    set_label: &gettext("Install"),
-                                                                    connect_clicked[sender] => move |_| {
-                                                                        sender.input(PackageMessage::Install);
-                                                                    },
-                                                                },
-                                                                gtk::MenuButton {
-                                                                    set_halign: gtk::Align::End,
-                                                                    set_valign: gtk::Align::Fill,
-                                                                    add_css_class: "circular",
-                                                                    set_icon_name: "view-more-symbolic",
-                                                                    set_width_request: 44,
-                                                                    #[wrap(Some)]
-                                                                    set_popover = &gtk::PopoverMenu::from_model(Some(&runaction)) {},
-                                                                },
-                                                            }
-                                                        },
-                                                    }
-                                                }
-                                            }
-                                        },
-
-                                        gtk::ScrolledWindow {
-                                            set_vscrollbar_policy: gtk::PolicyType::Never,
-                                            gtk::Box {
-                                                set_spacing: 12,
-                                                set_homogeneous: true,
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 8,
-                                                    gtk::Button {
-                                                        set_halign: gtk::Align::Center,
-                                                        add_css_class: "round",
-                                                        #[watch]
-                                                        set_class_active: ("warning", model.unfree),
-                                                        gtk::Box {
-                                                            set_spacing: 6,
-                                                            set_margin_horizontal: 2,
-                                                            set_halign: gtk::Align::Center,
-                                                            gtk::Image {
-                                                                set_icon_name: Some("people-symbolic"),
-                                                                #[watch]
-                                                                set_visible: !model.unfree,
-                                                            },
-                                                            gtk::Image {
-                                                                set_icon_name: Some("license-symbolic"),
-                                                            },
-                                                            gtk::Image {
-                                                                set_icon_name: Some("nsc-proprietary-code-symbolic"),
-                                                                #[watch]
-                                                                set_visible: model.unfree,
-                                                            },
-                                                        },
-                                                    },
-                                                    gtk::Label {
-                                                        #[watch]
-                                                        set_label: &if model.unfree {gettext("Proprietary")} else {gettext("Free Software")},
-                                                    },
-                                                },
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 8,
-                                                    gtk::Button {
-                                                        set_halign: gtk::Align::Center,
-                                                        add_css_class: "round",
-                                                        #[watch]
-                                                        set_class_active: ("error", model.broken),
-                                                        gtk::Box {
-                                                            set_spacing: 6,
-                                                            set_margin_horizontal: 2,
-                                                            set_halign: gtk::Align::Center,
-                                                            gtk::Image {
-                                                                set_icon_name: Some("issue-symbolic"),
-                                                                #[watch]
-                                                                set_visible: !model.broken,
-                                                            },
-                                                            gtk::Image {
-                                                                set_icon_name: Some("issue-symbolic"),
-                                                                #[watch]
-                                                                set_visible: model.broken,
-                                                            },
-                                                        },
-                                                    },
-                                                    gtk::Label {
-                                                        #[watch]
-                                                        set_label: &if model.broken {gettext("Broken")} else {gettext("Not Broken")},
-                                                    },
-                                                },
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 8,
-                                                    gtk::Button {
-                                                        set_halign: gtk::Align::Center,
-                                                        add_css_class: "round",
-                                                        #[watch]
-                                                        set_class_active: ("error", model.insecure),
-                                                        gtk::Box {
-                                                            set_spacing: 6,
-                                                            set_margin_horizontal: 2,
-                                                            set_halign: gtk::Align::Center,
-                                                            gtk::Image {
-                                                                set_icon_name: Some("shield-safe-symbolic"),
-                                                                #[watch]
-                                                                set_visible: !model.insecure,
-                                                            },
-                                                            gtk::Image {
-                                                                set_icon_name: Some("shield-danger-symbolic"),
-                                                                #[watch]
-                                                                set_visible: model.insecure,
-                                                            },
-                                                        },
-                                                    },
-                                                    gtk::Label {
-                                                        #[watch]
-                                                        set_label: &if model.insecure {gettext("Insecure")} else {gettext("Secure")},
-                                                    },
-                                                },
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 8,
-                                                    gtk::Button {
-                                                        set_halign: gtk::Align::Center,
-                                                        add_css_class: "round",
-                                                        #[watch]
-                                                        set_class_active: ("error", model.unsupported),
-                                                        gtk::Box {
-                                                            set_spacing: 6,
-                                                            set_margin_horizontal: 2,
-                                                            set_halign: gtk::Align::Center,
-                                                            gtk::Image {
-                                                                set_icon_name: Some("checkmark-small-symbolic"),
-                                                                #[watch]
-                                                                set_visible: !model.unsupported,
-                                                            },
-                                                            gtk::Image {
-                                                                set_icon_name: Some("cross-small-symbolic"),
-                                                                #[watch]
-                                                                set_visible: model.unsupported,
-                                                            },
-                                                        },
-                                                    },
-                                                    gtk::Label {
-                                                        #[watch]
-                                                        set_label: &if model.unsupported {gettext("Unsupported")} else {gettext("Supported")},
-                                                    },
-                                                },
-                                            },
-                                        },
-
-                                        #[name(install_options_small)]
-                                        gtk::Box {
-                                            set_margin_top: 20,
-                                            if model.work_queue.iter().any(|x| x.package == model.package && x.install_type == model.install_type) {
-                                                gtk::Box {
-                                                    set_spacing: 8,
-                                                    set_homogeneous: true,
-                                                    gtk::Button {
-                                                        add_css_class: "pill",
-                                                        set_hexpand: true,
-                                                        set_sensitive: false,
-                                                        set_label: &gettext("Installing..."),
-                                                    },
-                                                    gtk::Button {
-                                                        add_css_class: "pill",
-                                                        add_css_class: "destructive-action",
-                                                        set_hexpand: true,
-                                                        set_label: &gettext("Cancel"),
-                                                        connect_clicked[sender] => move |_| {
-                                                            sender.input(PackageMessage::Cancel)
-                                                        },
-                                                    }
-                                                }
-                                            } else if model.installed_packages.contains(&model.package) {
-                                                gtk::Box {
-                                                    set_spacing: 8,
-                                                    set_homogeneous: true,
-                                                    gtk::Button {
-                                                        #[watch]
-                                                        add_css_class: "pill",
-                                                        set_hexpand: true,
-                                                        #[watch]
-                                                        set_label: &if model.launchable.is_some() { gettext("Open") } else { gettext("Installed") },
-                                                        #[watch]
-                                                        set_sensitive: model.launchable.is_some(),
-                                                        connect_clicked[sender] => move |_| {
-                                                            sender.input(PackageMessage::Launch)
-                                                        }
-                                                    },
-                                                    gtk::Button {
-                                                        add_css_class: "pill",
-                                                        add_css_class: "destructive-action",
-                                                        set_hexpand: true,
-                                                        set_label: &gettext("Delete"),
-                                                        connect_clicked[sender] => move |_| {
-                                                            sender.input(PackageMessage::Remove)
-                                                        }
-                                                    },
-                                                }
-                                            } else if !model.online {
-                                                gtk::Box {
-                                                    set_spacing: 8,
-                                                    set_homogeneous: true,
-                                                    gtk::Button {
-                                                        add_css_class: "pill",
-                                                        add_css_class: "error",
-                                                        set_hexpand: true,
-                                                        set_can_target: false,
-                                                        set_can_focus: false,
-                                                        set_label: &gettext("Offline"),
-                                                    },
-                                                    gtk::Button {
-                                                        add_css_class: "pill",
-                                                        set_hexpand: true,
-                                                        set_icon_name: "nsc-refresh-symbolic",
-                                                        connect_clicked[sender] => move |_| {
-                                                            let _ = sender.output(AppMsg::CheckNetwork);
-                                                        }
-                                                    }
-                                                }
-                                            } else {
-                                                gtk::Box {
-                                                    set_spacing: 8,
-                                                    set_homogeneous: true,
-                                                    gtk::Button {
-                                                        #[watch]
-                                                        add_css_class: "pill",
-                                                        add_css_class: "suggested-action",
-                                                        set_hexpand: true,
-                                                        set_label: &gettext("Install"),
-                                                        connect_clicked[sender] => move |_| {
-                                                            sender.input(PackageMessage::Install);
-                                                        },
-                                                    },
-                                                    gtk::MenuButton {
-                                                        add_css_class: "pill",
-                                                        set_hexpand: true,
-                                                        set_label: &gettext("More"),
-                                                        #[wrap(Some)]
-                                                        set_popover = &gtk::PopoverMenu::from_model(Some(&runaction)) {},
-                                                    },
-                                                }
-                                            },
-                                        },
+                                    #[watch]
+                                    set_label: &match model.install_type {
+                                        InstallType::User =>  gettext("User (nix profile)"),
+                                        InstallType::System => gettext("System (configuration.nix)"),
                                     },
 
-                                },
+                                    #[wrap(Some)]
+                                    set_popover = &gtk::PopoverMenu::from_model(Some(&installtype)) {}
+                                }
+                            },
+                            #[name = "content"]
+                            gtk::ScrolledWindow {
+                                set_vexpand: true,
+                                set_hexpand: true,
+                                set_hscrollbar_policy: gtk::PolicyType::Never,
+                                set_vscrollbar_policy: gtk::PolicyType::Automatic,
+                                set_vadjustment: gtk::Adjustment::NONE,
                                 gtk::Box {
                                     set_orientation: gtk::Orientation::Vertical,
-                                    set_valign: gtk::Align::Start,
-                                    add_css_class: "view",
-                                    add_css_class: "frame",
-                                    add_css_class: "scrnbox",
-                                    #[watch]
-                                    set_visible: !model.screenshots.is_empty(),
-                                    gtk::Overlay {
+                                    adw::Clamp {
+                                        set_maximum_size: 1000,
+                                        set_halign: gtk::Align::Fill,
                                         set_valign: gtk::Align::Start,
-                                        #[local_ref]
-                                        scrnfactory -> adw::Carousel {
-                                            set_valign: gtk::Align::Fill,
-                                            set_hexpand: true,
-                                            set_vexpand: true,
-                                            set_height_request: 400,
-                                            set_allow_scroll_wheel: false,
-                                            connect_page_changed[sender] => move |x, _| {
-                                                let n = adw::Carousel::n_pages(x);
-                                                let i = adw::Carousel::position(x) as u32;
-                                                if i == 0 && n == 1 {
-                                                    sender.input(PackageMessage::SetCarouselPage(CarouselPage::Single));
-                                                } else if i == 0 {
-                                                    sender.input(PackageMessage::SetCarouselPage(CarouselPage::First));
-                                                } else if i == n - 1 {
-                                                    sender.input(PackageMessage::SetCarouselPage(CarouselPage::Last));
-                                                } else {
-                                                    sender.input(PackageMessage::SetCarouselPage(CarouselPage::Middle));
+
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Vertical,
+                                            set_margin_horizontal: 10,
+                                            set_margin_bottom: 20,
+                                            // Details box
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+                                                set_margin_all: 15,
+                                                #[local_ref]
+                                                append = package_icon -> gtk::Image {
+                                                    add_css_class: "icon-dropshadow",
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::FlowBox {
+                                                    set_halign: gtk::Align::Fill,
+                                                    set_orientation: gtk::Orientation::Horizontal,
+                                                    set_min_children_per_line: 1,
+                                                    set_max_children_per_line: 2,
+                                                    set_selection_mode: gtk::SelectionMode::None,
+                                                    // Details
+                                                    append = &gtk::FlowBoxChild {
+                                                        set_can_target: false,
+                                                        gtk::Box {
+                                                            set_halign: gtk::Align::Fill,
+                                                            set_valign: gtk::Align::Center,
+                                                            set_hexpand: true,
+                                                            set_orientation: gtk::Orientation::Vertical,
+                                                            set_spacing: 6,
+                                                            gtk::Label {
+                                                                add_css_class: "title-1",
+                                                                set_halign: gtk::Align::Start,
+                                                                set_lines: 2,
+                                                                set_ellipsize: pango::EllipsizeMode::End,
+                                                                set_wrap: true,
+                                                                set_wrap_mode: pango::WrapMode::WordChar,
+                                                                set_natural_wrap_mode: gtk::NaturalWrapMode::Word,
+                                                                #[watch]
+                                                                set_label: &model.name,
+                                                            },
+                                                            gtk::Label {
+                                                                add_css_class: "dim-label",
+                                                                add_css_class: "heading",
+                                                                set_halign: gtk::Align::Start,
+                                                                set_lines: 2,
+                                                                set_ellipsize: pango::EllipsizeMode::End,
+                                                                set_wrap: true,
+                                                                set_wrap_mode: pango::WrapMode::WordChar,
+                                                                set_natural_wrap_mode: gtk::NaturalWrapMode::Word,
+                                                                #[watch]
+                                                                set_label: &model.package,
+                                                            },
+                                                            gtk::Label {
+                                                                add_css_class: "dim-label",
+                                                                set_halign: gtk::Align::Start,
+                                                                set_ellipsize: pango::EllipsizeMode::End,
+                                                                set_wrap: true,
+                                                                set_wrap_mode: pango::WrapMode::WordChar,
+                                                                set_natural_wrap_mode: gtk::NaturalWrapMode::Word,
+                                                                #[watch]
+                                                                set_label: &model.version.clone().unwrap_or_else(||  gettext("Unknown").to_string()),
+                                                            },
+                                                        },
+                                                    },
+
+                                                    // Install options
+                                                    #[name(install_options_large)]
+                                                    append = &gtk::FlowBoxChild {
+                                                        set_halign: gtk::Align::End,
+                                                        gtk::Box {
+                                                            set_halign: gtk::Align::End,
+                                                            set_spacing: 5,
+                                                            #[name(install_stack)]
+                                                            if model.work_queue.iter().any(|x| x.package == model.package && x.install_type == model.install_type) {
+                                                                gtk::Box {
+                                                                    set_halign: gtk::Align::End,
+                                                                    set_valign: gtk::Align::Center,
+                                                                    set_spacing: 10,
+                                                                    gtk::Button {
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Center,
+                                                                        add_css_class: "pill",
+                                                                        set_width_request: 105,
+                                                                        set_sensitive: false,
+                                                                        gtk::Box {
+                                                                            set_halign: gtk::Align::Center,
+                                                                            set_spacing: 10,
+                                                                            gtk::Spinner {
+                                                                                set_spinning: true,
+                                                                                set_size_request: (24, 24),
+                                                                                set_can_focus: false,
+                                                                            },
+                                                                            gtk::Label {
+                                                                                set_label: &gettext("Installing..."),
+                                                                            },
+                                                                        }
+                                                                    },
+                                                                    gtk::Button {
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Fill,
+                                                                        add_css_class: "destructive-action",
+                                                                        add_css_class: "circular",
+                                                                        set_icon_name: "process-stop-symbolic",
+                                                                        set_width_request: 44,
+                                                                        connect_clicked[sender] => move |_| {
+                                                                            sender.input(PackageMessage::Cancel)
+                                                                        },
+                                                                    }
+                                                                }
+                                                            } else if model.installed_packages.contains(&model.package) {
+                                                                gtk::Box {
+                                                                    set_halign: gtk::Align::End,
+                                                                    set_valign: gtk::Align::Center,
+                                                                    set_spacing: 10,
+                                                                    gtk::Button {
+                                                                        #[watch]
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Center,
+                                                                        add_css_class: "pill",
+                                                                        set_width_request: 105,
+                                                                        #[watch]
+                                                                        set_label: &if model.launchable.is_some() { gettext("Open") } else { gettext("Installed") },
+                                                                        #[watch]
+                                                                        set_sensitive: model.launchable.is_some(),
+                                                                        connect_clicked[sender] => move |_| {
+                                                                            sender.input(PackageMessage::Launch)
+                                                                        }
+                                                                    },
+                                                                    gtk::Button {
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Fill,
+                                                                        add_css_class: "destructive-action",
+                                                                        add_css_class: "circular",
+                                                                        set_icon_name: "user-trash-symbolic",
+                                                                        set_width_request: 44,
+                                                                        connect_clicked[sender] => move |_| {
+                                                                            sender.input(PackageMessage::Remove)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else if !model.online {
+                                                                gtk::Box {
+                                                                    set_spacing: 10,
+                                                                    set_halign: gtk::Align::End,
+                                                                    set_valign: gtk::Align::Center,
+                                                                    gtk::Button {
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Center,
+                                                                        add_css_class: "error",
+                                                                        add_css_class: "pill",
+                                                                        set_width_request: 105,
+                                                                        set_label: &gettext("Offline"),
+                                                                        set_can_target: false,
+                                                                        set_can_focus: false,
+                                                                    },
+                                                                    gtk::Button {
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Fill,
+                                                                        add_css_class: "circular",
+                                                                        set_icon_name: "nsc-refresh-symbolic",
+                                                                        set_width_request: 44,
+                                                                        connect_clicked[sender] => move |_| {
+                                                                            let _ = sender.output(AppMsg::CheckNetwork);
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                gtk::Box {
+                                                                    set_halign: gtk::Align::End,
+                                                                    set_valign: gtk::Align::Center,
+                                                                    set_spacing: 10,
+                                                                    gtk::Button {
+                                                                        #[watch]
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Center,
+                                                                        add_css_class: "suggested-action",
+                                                                        add_css_class: "pill",
+                                                                        set_width_request: 105,
+                                                                        set_label: &gettext("Install"),
+                                                                        connect_clicked[sender] => move |_| {
+                                                                            sender.input(PackageMessage::Install);
+                                                                        },
+                                                                    },
+                                                                    gtk::MenuButton {
+                                                                        set_halign: gtk::Align::End,
+                                                                        set_valign: gtk::Align::Fill,
+                                                                        add_css_class: "circular",
+                                                                        set_icon_name: "view-more-symbolic",
+                                                                        set_width_request: 44,
+                                                                        #[wrap(Some)]
+                                                                        set_popover = &gtk::PopoverMenu::from_model(Some(&runaction)) {},
+                                                                    },
+                                                                }
+                                                            },
+                                                        }
+                                                    }
                                                 }
                                             },
-                                        },
-                                        add_overlay = &gtk::Revealer {
-                                            set_transition_type: gtk::RevealerTransitionType::Crossfade,
-                                            #[watch]
-                                            set_reveal_child: model.carousel_page != CarouselPage::First && model.carousel_page != CarouselPage::Single,
-                                            set_halign: gtk::Align::Start,
-                                            set_valign: gtk::Align::Fill,
-                                            gtk::Button {
-                                                set_can_focus: false,
-                                                set_margin_all: 15,
-                                                set_height_request: 40,
-                                                set_width_request: 40,
-                                                add_css_class: "circular",
-                                                add_css_class: "osd",
-                                                set_halign: gtk::Align::Start,
-                                                set_valign: gtk::Align::Center,
-                                                set_icon_name: "go-previous-symbolic",
-                                                connect_clicked[sender, scrnfactory] => move |_| {
-                                                    let i = adw::Carousel::position(&scrnfactory) as u32;
-                                                    if i > 0 {
-                                                        let w = scrnfactory.nth_page(i-1);
-                                                        scrnfactory.scroll_to(&w, true);
-                                                    }
-                                                    if i == 1 {
-                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::First));
-                                                    } else if i > 0 {
-                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Middle));
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        add_overlay = &gtk::Revealer {
-                                            set_transition_type: gtk::RevealerTransitionType::Crossfade,
-                                            #[watch]
-                                            set_reveal_child: model.carousel_page != CarouselPage::Last && model.carousel_page != CarouselPage::Single,
-                                            set_halign: gtk::Align::End,
-                                            set_valign: gtk::Align::Fill,
-                                            gtk::Button {
-                                                set_can_focus: false,
-                                                set_margin_all: 15,
-                                                set_height_request: 40,
-                                                set_width_request: 40,
-                                                add_css_class: "circular",
-                                                add_css_class: "osd",
-                                                set_halign: gtk::Align::End,
-                                                set_valign: gtk::Align::Center,
-                                                set_icon_name: "go-next-symbolic",
-                                                connect_clicked[sender, scrnfactory] => move |_| {
-                                                    let i = adw::Carousel::position(&scrnfactory) as u32;
-                                                    if i < scrnfactory.n_pages() -1 {
-                                                        let w = scrnfactory.nth_page(i+1);
-                                                        scrnfactory.scroll_to(&w, true);
-                                                    }
-                                                    let n = scrnfactory.n_pages();
-                                                    if i == n - 2 {
-                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Last));
-                                                    } else if i <= n - 2 {
-                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Middle));
-                                                    } else {
-                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Last));
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    adw::CarouselIndicatorDots {
-                                        set_halign: gtk::Align::Fill,
-                                        set_valign: gtk::Align::End,
-                                        set_carousel: Some(scrnfactory)
-                                    }
-                                },
 
-                                adw::Clamp {
-                                    set_halign: gtk::Align::Fill,
-                                    set_valign: gtk::Align::Start,
-                                    set_vexpand_set: true,
-                                    set_maximum_size: 1000,
+                                            gtk::ScrolledWindow {
+                                                set_vscrollbar_policy: gtk::PolicyType::Never,
+                                                gtk::Box {
+                                                    set_spacing: 12,
+                                                    set_homogeneous: true,
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Vertical,
+                                                        set_spacing: 8,
+                                                        gtk::Button {
+                                                            set_halign: gtk::Align::Center,
+                                                            add_css_class: "round",
+                                                            #[watch]
+                                                            set_class_active: ("warning", model.unfree),
+                                                            gtk::Box {
+                                                                set_spacing: 6,
+                                                                set_margin_horizontal: 2,
+                                                                set_halign: gtk::Align::Center,
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("people-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: !model.unfree,
+                                                                },
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("license-symbolic"),
+                                                                },
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("nsc-proprietary-code-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: model.unfree,
+                                                                },
+                                                            },
+                                                        },
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: &if model.unfree {gettext("Proprietary")} else {gettext("Free Software")},
+                                                        },
+                                                    },
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Vertical,
+                                                        set_spacing: 8,
+                                                        gtk::Button {
+                                                            set_halign: gtk::Align::Center,
+                                                            add_css_class: "round",
+                                                            #[watch]
+                                                            set_class_active: ("error", model.broken),
+                                                            gtk::Box {
+                                                                set_spacing: 6,
+                                                                set_margin_horizontal: 2,
+                                                                set_halign: gtk::Align::Center,
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("issue-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: !model.broken,
+                                                                },
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("issue-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: model.broken,
+                                                                },
+                                                            },
+                                                        },
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: &if model.broken {gettext("Broken")} else {gettext("Not Broken")},
+                                                        },
+                                                    },
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Vertical,
+                                                        set_spacing: 8,
+                                                        gtk::Button {
+                                                            set_halign: gtk::Align::Center,
+                                                            add_css_class: "round",
+                                                            #[watch]
+                                                            set_class_active: ("error", model.insecure),
+                                                            gtk::Box {
+                                                                set_spacing: 6,
+                                                                set_margin_horizontal: 2,
+                                                                set_halign: gtk::Align::Center,
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("shield-safe-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: !model.insecure,
+                                                                },
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("shield-danger-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: model.insecure,
+                                                                },
+                                                            },
+                                                        },
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: &if model.insecure {gettext("Insecure")} else {gettext("Secure")},
+                                                        },
+                                                    },
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Vertical,
+                                                        set_spacing: 8,
+                                                        gtk::Button {
+                                                            set_halign: gtk::Align::Center,
+                                                            add_css_class: "round",
+                                                            #[watch]
+                                                            set_class_active: ("error", model.unsupported),
+                                                            gtk::Box {
+                                                                set_spacing: 6,
+                                                                set_margin_horizontal: 2,
+                                                                set_halign: gtk::Align::Center,
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("checkmark-small-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: !model.unsupported,
+                                                                },
+                                                                gtk::Image {
+                                                                    set_icon_name: Some("cross-small-symbolic"),
+                                                                    #[watch]
+                                                                    set_visible: model.unsupported,
+                                                                },
+                                                            },
+                                                        },
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: &if model.unsupported {gettext("Unsupported")} else {gettext("Supported")},
+                                                        },
+                                                    },
+                                                },
+                                            },
+
+                                            #[name(install_options_small)]
+                                            gtk::Box {
+                                                set_margin_top: 20,
+                                                if model.work_queue.iter().any(|x| x.package == model.package && x.install_type == model.install_type) {
+                                                    gtk::Box {
+                                                        set_spacing: 8,
+                                                        set_homogeneous: true,
+                                                        gtk::Button {
+                                                            add_css_class: "pill",
+                                                            set_hexpand: true,
+                                                            set_sensitive: false,
+                                                            set_label: &gettext("Installing..."),
+                                                        },
+                                                        gtk::Button {
+                                                            add_css_class: "pill",
+                                                            add_css_class: "destructive-action",
+                                                            set_hexpand: true,
+                                                            set_label: &gettext("Cancel"),
+                                                            connect_clicked[sender] => move |_| {
+                                                                sender.input(PackageMessage::Cancel)
+                                                            },
+                                                        }
+                                                    }
+                                                } else if model.installed_packages.contains(&model.package) {
+                                                    gtk::Box {
+                                                        set_spacing: 8,
+                                                        set_homogeneous: true,
+                                                        gtk::Button {
+                                                            #[watch]
+                                                            add_css_class: "pill",
+                                                            set_hexpand: true,
+                                                            #[watch]
+                                                            set_label: &if model.launchable.is_some() { gettext("Open") } else { gettext("Installed") },
+                                                            #[watch]
+                                                            set_sensitive: model.launchable.is_some(),
+                                                            connect_clicked[sender] => move |_| {
+                                                                sender.input(PackageMessage::Launch)
+                                                            }
+                                                        },
+                                                        gtk::Button {
+                                                            add_css_class: "pill",
+                                                            add_css_class: "destructive-action",
+                                                            set_hexpand: true,
+                                                            set_label: &gettext("Delete"),
+                                                            connect_clicked[sender] => move |_| {
+                                                                sender.input(PackageMessage::Remove)
+                                                            }
+                                                        },
+                                                    }
+                                                } else if !model.online {
+                                                    gtk::Box {
+                                                        set_spacing: 8,
+                                                        set_homogeneous: true,
+                                                        gtk::Button {
+                                                            add_css_class: "pill",
+                                                            add_css_class: "error",
+                                                            set_hexpand: true,
+                                                            set_can_target: false,
+                                                            set_can_focus: false,
+                                                            set_label: &gettext("Offline"),
+                                                        },
+                                                        gtk::Button {
+                                                            add_css_class: "pill",
+                                                            set_hexpand: true,
+                                                            set_icon_name: "nsc-refresh-symbolic",
+                                                            connect_clicked[sender] => move |_| {
+                                                                let _ = sender.output(AppMsg::CheckNetwork);
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    gtk::Box {
+                                                        set_spacing: 8,
+                                                        set_homogeneous: true,
+                                                        gtk::Button {
+                                                            #[watch]
+                                                            add_css_class: "pill",
+                                                            add_css_class: "suggested-action",
+                                                            set_hexpand: true,
+                                                            set_label: &gettext("Install"),
+                                                            connect_clicked[sender] => move |_| {
+                                                                sender.input(PackageMessage::Install);
+                                                            },
+                                                        },
+                                                        gtk::MenuButton {
+                                                            add_css_class: "pill",
+                                                            set_hexpand: true,
+                                                            set_label: &gettext("More"),
+                                                            #[wrap(Some)]
+                                                            set_popover = &gtk::PopoverMenu::from_model(Some(&runaction)) {},
+                                                        },
+                                                    }
+                                                },
+                                            },
+                                        },
+
+                                    },
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
-                                        set_spacing: 15,
-                                        set_margin_horizontal: 10,
-                                        set_margin_vertical: 30,
-
+                                        set_valign: gtk::Align::Start,
+                                        add_css_class: "view",
+                                        add_css_class: "frame",
+                                        add_css_class: "scrnbox",
                                         #[watch]
-                                        set_visible: !(model.summary.is_none() && model.description.is_none()),
-                                        gtk::Box {
-                                            set_vexpand: true,
+                                        set_visible: !model.screenshots.is_empty(),
+                                        gtk::Overlay {
                                             set_valign: gtk::Align::Start,
-                                            set_orientation: gtk::Orientation::Vertical,
-                                            set_spacing: 10,
-                                            gtk::Label {
-                                                add_css_class: "title-2",
-                                                set_valign: gtk::Align::Start,
-                                                set_halign: gtk::Align::Start,
-                                                set_selectable: true,
-                                                #[watch]
-                                                set_label: if let Some(s) = model.summary.as_ref() { s } else { "" },
-                                                #[watch]
-                                                set_visible: model.summary.is_some(),
-                                                set_wrap: true,
-                                                set_xalign: 0.0,
-                                            },
-                                            gtk::Label {
-                                                set_valign: gtk::Align::Start,
-                                                set_halign: gtk::Align::Start,
-                                                set_selectable: true,
-                                                #[watch]
-                                                set_markup: {
-                                                    if let Some(d) = model.description.as_ref() {
-                                                        d
-                                                    } else { "" }
-                                                },
-                                                #[watch]
-                                                set_visible: model.description.is_some(),
-                                                set_wrap: true,
-                                                set_xalign: 0.0,
-                                            },
-                                        },
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Vertical,
-                                            set_spacing: 12,
-                                            #[watch]
-                                            set_visible: model.releases_dialog.is_some(),
                                             #[local_ref]
-                                            latest_release_factory -> adw::PreferencesGroup {},
-                                            adw::PreferencesGroup {
-                                                adw::ButtonRow {
-                                                    set_title: &gettext("Version History"),
-                                                    set_end_icon_name: Some("right-symbolic"),
-                                                    connect_activated[sender] => move |_| {
-                                                        sender.input(PackageMessage::ShowReleases);
+                                            scrnfactory -> adw::Carousel {
+                                                set_valign: gtk::Align::Fill,
+                                                set_hexpand: true,
+                                                set_vexpand: true,
+                                                set_height_request: 400,
+                                                set_allow_scroll_wheel: false,
+                                                connect_page_changed[sender] => move |x, _| {
+                                                    let n = adw::Carousel::n_pages(x);
+                                                    let i = adw::Carousel::position(x) as u32;
+                                                    if i == 0 && n == 1 {
+                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Single));
+                                                    } else if i == 0 {
+                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::First));
+                                                    } else if i == n - 1 {
+                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Last));
+                                                    } else {
+                                                        sender.input(PackageMessage::SetCarouselPage(CarouselPage::Middle));
+                                                    }
+                                                },
+                                            },
+                                            add_overlay = &gtk::Revealer {
+                                                set_transition_type: gtk::RevealerTransitionType::Crossfade,
+                                                #[watch]
+                                                set_reveal_child: model.carousel_page != CarouselPage::First && model.carousel_page != CarouselPage::Single,
+                                                set_halign: gtk::Align::Start,
+                                                set_valign: gtk::Align::Fill,
+                                                gtk::Button {
+                                                    set_can_focus: false,
+                                                    set_margin_all: 15,
+                                                    set_height_request: 40,
+                                                    set_width_request: 40,
+                                                    add_css_class: "circular",
+                                                    add_css_class: "osd",
+                                                    set_halign: gtk::Align::Start,
+                                                    set_valign: gtk::Align::Center,
+                                                    set_icon_name: "go-previous-symbolic",
+                                                    connect_clicked[sender, scrnfactory] => move |_| {
+                                                        let i = adw::Carousel::position(&scrnfactory) as u32;
+                                                        if i > 0 {
+                                                            let w = scrnfactory.nth_page(i-1);
+                                                            scrnfactory.scroll_to(&w, true);
+                                                        }
+                                                        if i == 1 {
+                                                            sender.input(PackageMessage::SetCarouselPage(CarouselPage::First));
+                                                        } else if i > 0 {
+                                                            sender.input(PackageMessage::SetCarouselPage(CarouselPage::Middle));
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            add_overlay = &gtk::Revealer {
+                                                set_transition_type: gtk::RevealerTransitionType::Crossfade,
+                                                #[watch]
+                                                set_reveal_child: model.carousel_page != CarouselPage::Last && model.carousel_page != CarouselPage::Single,
+                                                set_halign: gtk::Align::End,
+                                                set_valign: gtk::Align::Fill,
+                                                gtk::Button {
+                                                    set_can_focus: false,
+                                                    set_margin_all: 15,
+                                                    set_height_request: 40,
+                                                    set_width_request: 40,
+                                                    add_css_class: "circular",
+                                                    add_css_class: "osd",
+                                                    set_halign: gtk::Align::End,
+                                                    set_valign: gtk::Align::Center,
+                                                    set_icon_name: "go-next-symbolic",
+                                                    connect_clicked[sender, scrnfactory] => move |_| {
+                                                        let i = adw::Carousel::position(&scrnfactory) as u32;
+                                                        if i < scrnfactory.n_pages() -1 {
+                                                            let w = scrnfactory.nth_page(i+1);
+                                                            scrnfactory.scroll_to(&w, true);
+                                                        }
+                                                        let n = scrnfactory.n_pages();
+                                                        if i == n - 2 {
+                                                            sender.input(PackageMessage::SetCarouselPage(CarouselPage::Last));
+                                                        } else if i <= n - 2 {
+                                                            sender.input(PackageMessage::SetCarouselPage(CarouselPage::Middle));
+                                                        } else {
+                                                            sender.input(PackageMessage::SetCarouselPage(CarouselPage::Last));
+                                                        }
                                                     }
                                                 }
                                             }
                                         },
+                                        adw::CarouselIndicatorDots {
+                                            set_halign: gtk::Align::Fill,
+                                            set_valign: gtk::Align::End,
+                                            set_carousel: Some(scrnfactory)
+                                        }
+                                    },
 
+                                    adw::Clamp {
+                                        set_halign: gtk::Align::Fill,
+                                        set_valign: gtk::Align::Start,
+                                        set_vexpand_set: true,
+                                        set_maximum_size: 1000,
                                         gtk::Box {
-                                            set_vexpand: true,
-                                            set_valign: gtk::Align::Start,
                                             set_orientation: gtk::Orientation::Vertical,
-                                            set_spacing: 10,
+                                            set_spacing: 15,
+                                            set_margin_horizontal: 10,
+                                            set_margin_vertical: 30,
+
                                             #[watch]
-                                            set_visible: !model.links.is_empty(),
-                                            gtk::Label {
-                                                set_halign: gtk::Align::Start,
-                                                add_css_class: "title-2",
-                                                set_label: &gettext("Links"),
-                                            },
+                                            set_visible: !(model.summary.is_none() && model.description.is_none()),
                                             gtk::Box {
+                                                set_vexpand: true,
+                                                set_valign: gtk::Align::Start,
+                                                set_orientation: gtk::Orientation::Vertical,
+                                                set_spacing: 10,
+                                                gtk::Label {
+                                                    add_css_class: "title-2",
+                                                    set_valign: gtk::Align::Start,
+                                                    set_halign: gtk::Align::Start,
+                                                    set_selectable: true,
+                                                    #[watch]
+                                                    set_label: if let Some(s) = model.summary.as_ref() { s } else { "" },
+                                                    #[watch]
+                                                    set_visible: model.summary.is_some(),
+                                                    set_wrap: true,
+                                                    set_xalign: 0.0,
+                                                },
+                                                gtk::Label {
+                                                    set_valign: gtk::Align::Start,
+                                                    set_halign: gtk::Align::Start,
+                                                    set_selectable: true,
+                                                    #[watch]
+                                                    set_markup: {
+                                                        if let Some(d) = model.description.as_ref() {
+                                                            d
+                                                        } else { "" }
+                                                    },
+                                                    #[watch]
+                                                    set_visible: model.description.is_some(),
+                                                    set_wrap: true,
+                                                    set_xalign: 0.0,
+                                                },
+                                            },
+
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Vertical,
                                                 set_spacing: 12,
+                                                #[watch]
+                                                set_visible: model.releases_dialog.is_some(),
                                                 #[local_ref]
-                                                link_factory -> adw::PreferencesGroup {
-                                                    set_hexpand: true,
+                                                latest_release_factory -> adw::PreferencesGroup {},
+                                                adw::PreferencesGroup {
+                                                    adw::ButtonRow {
+                                                        set_title: &gettext("Version History"),
+                                                        set_end_icon_name: Some("right-symbolic"),
+                                                        connect_activated[sender] => move |_| {
+                                                            sender.input(PackageMessage::ShowReleases);
+                                                        }
+                                                    }
+                                                }
+                                            },
+
+                                            gtk::Box {
+                                                set_vexpand: true,
+                                                set_valign: gtk::Align::Start,
+                                                set_orientation: gtk::Orientation::Vertical,
+                                                set_spacing: 10,
+                                                #[watch]
+                                                set_visible: !model.links.is_empty(),
+                                                gtk::Label {
+                                                    set_halign: gtk::Align::Start,
+                                                    add_css_class: "title-2",
+                                                    set_label: &gettext("Links"),
+                                                },
+                                                gtk::Box {
+                                                    set_spacing: 12,
+                                                    #[local_ref]
+                                                    link_factory -> adw::PreferencesGroup {
+                                                        set_hexpand: true,
+                                                    },
                                                 },
                                             },
                                         },
                                     },
-                                },
-                                gtk::Separator {
-                                    set_vexpand: true,
-                                    add_css_class: "spacer"
+                                    gtk::Separator {
+                                        set_vexpand: true,
+                                        add_css_class: "spacer"
+                                    }
                                 }
                             }
+                        },
+                        add_overlay = &gtk::Revealer {
+                            set_transition_type: gtk::RevealerTransitionType::Crossfade,
+                            set_reveal_child: true,
+                            set_halign: gtk::Align::Fill,
+                            set_valign: gtk::Align::Fill,
+                            model.screenshots_page.widget(),
                         }
                     },
                 },
@@ -991,6 +1004,8 @@ impl AsyncComponent for PackagePageModel {
             InstallType::User => installed_user_packages.clone(),
         };
 
+        let screenshots_page = ScreenshotsPage::builder().launch(()).detach();
+
         let mut model = PackagePageModel {
             config,
             name: String::default(),
@@ -1023,6 +1038,8 @@ impl AsyncComponent for PackagePageModel {
                 .launch(adw::PreferencesGroup::new())
                 .detach(),
             install_worker,
+
+            screenshots_page,
 
             releases_dialog: None,
 
@@ -1945,6 +1962,7 @@ async fn download_screenshot(
     debug!("Downloading screenshot '{url}'");
     let path = format!("{output_directory}/{sha}.png");
     let path_temp = format!("{output_directory}/{sha}");
+    let path_full = format!("{output_directory}/{sha}_full.png");
 
     let response = client.get(&url).send().await?;
 
@@ -1961,42 +1979,47 @@ async fn download_screenshot(
     let mut content = Cursor::new(bytes);
     std::io::copy(&mut content, &mut file)?;
 
-    normalize_screenshot(&path_temp, &path)?;
+    let image = load_image(&path_temp)?;
+
+    normalize_screenshot(&image, &path)?;
+    save_fullsize_screenshot(&image, &path_full)?;
+
+    if let Err(e) = fs::remove_file(&path_temp) {
+        warn!("Could not delete file {path_temp}: {e}");
+    }
 
     Ok(path)
 }
 
-fn normalize_screenshot(old_path: &str, new_path: &str) -> anyhow::Result<()> {
-    debug!("Normalizing screenshot '{old_path}'");
-    let img = image::load(
-        BufReader::new(File::open(old_path)?),
-        image::ImageFormat::Png,
-    )
-    .or_else(|_| {
-        image::load(
-            BufReader::new(File::open(old_path)?),
-            image::ImageFormat::Jpeg,
-        )
-    })
-    .or_else(|_| {
-        image::load(
-            BufReader::new(File::open(old_path)?),
-            image::ImageFormat::WebP,
-        )
-    })
-    .or_else(|_| {
-        let image_data = BufReader::new(File::open(old_path)?);
-        let format = image::guess_format(image_data.buffer())?;
-        image::load(image_data, format)
-    })?;
+fn load_image(path: &str) -> anyhow::Result<DynamicImage> {
+    debug!("Normalizing screenshot '{path}'");
+    let image = image::load(BufReader::new(File::open(path)?), image::ImageFormat::Png)
+        .or_else(|_| image::load(BufReader::new(File::open(path)?), image::ImageFormat::Jpeg))
+        .or_else(|_| image::load(BufReader::new(File::open(path)?), image::ImageFormat::WebP))
+        .or_else(|_| {
+            let image_data = BufReader::new(File::open(path)?);
+            let format = image::guess_format(image_data.buffer())?;
+            image::load(image_data, format)
+        })?;
 
-    let scaled = img.resize(640, 360, FilterType::Lanczos3);
-    let mut output = File::create(new_path)?;
+    Ok(image)
+}
+
+fn normalize_screenshot(image: &DynamicImage, path: &str) -> anyhow::Result<()> {
+    debug!("Normalizing screenshot '{path}'");
+
+    let scaled = image.resize(640, 360, FilterType::Lanczos3);
+    let mut output = File::create(path)?;
     scaled.write_to(&mut output, ImageFormat::Png)?;
 
-    if let Err(e) = fs::remove_file(old_path) {
-        warn!("Could not delete file {}: {}", old_path, e);
-    }
+    Ok(())
+}
+
+fn save_fullsize_screenshot(image: &DynamicImage, path: &str) -> anyhow::Result<()> {
+    debug!("Saving original screenshot as png '{path}'");
+
+    let mut output = File::create(path)?;
+    image.write_to(output, ImageFormat::Png)?;
 
     Ok(())
 }

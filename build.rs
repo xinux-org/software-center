@@ -22,6 +22,7 @@ fn main() {
             "horizontal-arrows-disabled",
             "issue",
             "keyboard-layout",
+            "left",
             "library",
             "license",
             "mail-send",

@@ -5,6 +5,7 @@ mod installed;
 pub mod package;
 mod preferences;
 mod rebuild;
+mod screenshots;
 mod search;
 mod shortcuts;
 mod update;
