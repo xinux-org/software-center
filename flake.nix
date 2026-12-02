@@ -27,6 +27,9 @@
   outputs =
     inputs:
     let
+
+      inherit (inputs.nixpkgs) lib;
+
       systems = [
         "aarch64-darwin"
         "aarch64-linux"
@@ -54,21 +57,125 @@
           }:
           {
             packages = {
-              nix-software-center = pkgs.callPackage ./packages/nix-software-center { inherit inputs; };
+              nix-software-center = pkgs.stdenv.mkDerivation {
+                pname = "nix-software-center";
+                version = "0.5.0";
+
+                src = [ ./. ];
+
+                cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+                  src = ./.;
+                  hash = "sha256-wBP+GURaH4jJ/Uu/xyjSPOr4bBlPfLlu9UBDytigjhs=";
+                };
+
+                nativeBuildInputs =
+                  with pkgs;
+                  [
+                    appstream-glib
+                    desktop-file-utils
+                    gettext
+                    git
+                    libxdg_basedir
+                    meson
+                    ninja
+                    pkg-config
+                    polkit
+                    wrapGAppsHook4
+                  ]
+                  ++ (with pkgs.rustPlatform; [
+                    cargo
+                    cargoSetupHook
+                    rustc
+                  ]);
+
+                buildInputs = with pkgs; [
+                  adwaita-icon-theme
+                  aws-lc
+                  desktop-file-utils
+                  gdk-pixbuf
+                  glib
+                  gtk4
+                  gtksourceview5
+                  libadwaita
+                  librsvg
+                  libxml2
+                  openssl
+                  sqlite
+                  wayland
+
+                  self'.packages.nixos-appstream-data
+                ];
+
+                patchPhase = ''
+                  substituteInPlace ./src/lib.rs \
+                      --replace "./result/share/app-info" "${self'.packages.nixos-appstream-data}/share/app-info"
+                '';
+
+                postInstall = ''
+                  mkdir -p $out/share/app-info/
+                  cp	-r ${self'.packages.nixos-appstream-data}/share/app-info/* $out/share/app-info/
+
+                  wrapProgram $out/bin/nix-software-center --prefix PATH : '${
+                    lib.makeBinPath [
+                      pkgs.gnome-console
+                      pkgs.gtk3 # provides gtk-launch
+                      pkgs.sqlite
+                    ]
+                  }'
+                '';
+              };
               default = self'.packages.nix-software-center;
 
-              nixos-appstream-data = pkgs.callPackage ./packages/nixos-appstream-data {
-                inherit inputs;
-              };
+              nixos-appstream-data =
+                inputs.nixos-appstream-data.packages."${pkgs.stdenv.hostPlatform.system}".nixos-appstream-data;
             };
 
             devShells = {
-              nix-software-center = pkgs.callPackage ./shells/nix-software-center {
-                inherit inputs;
-                preCommitCheck = config.pre-commit.shellHook;
+              nix-software-center = pkgs.mkShell {
+                packages =
+                  with pkgs;
+                  [
+                    cargo
+                    clippy
+                    just
+                    just-lsp
+                    nixd
+                    nixfmt
+                    rust-analyzer
+                    rustPlatform.bindgenHook
+                    rustc
+                    rustfmt
+
+                    appstream
+                    cairo
+                    desktop-file-utils
+                    gdk-pixbuf
+                    gobject-introspection
+                    graphene
+                    gtk4
+                    gtksourceview5
+                    libadwaita
+                    librsvg
+                    libxml2
+                    meson
+                    ninja
+                    openssl
+                    pandoc
+                    pango
+                    pkg-config
+                    sqlite
+                    wrapGAppsHook4
+                  ]
+                  ++ [ self'.packages.nixos-appstream-data ];
+
+                shellHook = config.pre-commit.shellHook;
+
+                # Set Environment Variables
+                RUST_BACKTRACE = "full";
+                RUST_SRC_PATH = "${pkgs.rust.packages.stable.rustPlatform.rustLibSrc}";
+                PKG_CONFIG_PATH = "${pkgs.polkit.dev}/lib/pkgconfig";
               };
               default = self'.devShells.nix-software-center;
-
             };
 
             treefmt = {
