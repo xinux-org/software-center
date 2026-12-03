@@ -10,11 +10,11 @@
     };
 
     treefmt-nix = {
-      url = "github:numtide/treefmt-nix";
+      url = "git+https://git.oss.uzinfocom.uz/mirrors/treefmt-nix.git?shallow=1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     git-hooks = {
-      url = "github:cachix/git-hooks.nix";
+      url = "git+https://git.oss.uzinfocom.uz/mirrors/git-hooks.nix.git?shallow=1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
