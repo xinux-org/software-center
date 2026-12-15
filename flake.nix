@@ -137,7 +137,11 @@
               inherit (config.pre-commit) shellHook;
 
               # do not include polkit in devShell.
-              inputsFrom = lib.remove pkgs.polkit config.packages.nix-software-center.nativeBuildInputs;
+              inputsFrom = [
+                (config.packages.nix-software-center.overrideAttrs (oldAttrs: {
+                  nativeBuildInputs = lib.remove pkgs.polkit oldAttrs.nativeBuildInputs;
+                }))
+              ];
 
               packages = with pkgs; [
                 nixd
