@@ -82,6 +82,7 @@
                   meson
                   ninja
                   gettext
+                  polkit
                   pkg-config
                   wrapGAppsHook4
                   libxdg_basedir
@@ -135,7 +136,8 @@
             nix-software-center = pkgs.mkShell {
               inherit (config.pre-commit) shellHook;
 
-              inputsFrom = [ config.packages.nix-software-center ];
+              # do not include polkit in devShell.
+              inputsFrom = lib.remove pkgs.polkit config.packages.nix-software-center.nativeBuildInputs;
 
               packages = with pkgs; [
                 nixd
