@@ -81,7 +81,6 @@
                   git
                   meson
                   ninja
-                  polkit
                   gettext
                   pkg-config
                   wrapGAppsHook4
