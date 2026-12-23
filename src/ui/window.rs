@@ -28,6 +28,7 @@ use crate::{
             category_page::{CategoryPageInit, CategoryPageModel, CategoryPageMsg},
             components::{categories::PkgCategory, category_tile::CategoryTile},
         },
+        error::{AppError, AppErrorInput, AppErrorModel, AppErrorOutput},
         explore::explore_page::{ExplorePageModel, ExplorePageMsg},
         installed::{
             components::installed_item::InstalledItem,
@@ -147,6 +148,11 @@ pub struct AppModel {
     rebuild: Controller<RebuildModel>,
     #[tracker::no_eq]
     welcomepage: Controller<WelcomeModel>,
+
+    #[tracker::no_eq]
+    error_page: Controller<AppErrorModel>,
+
+    error: Option<AppError>,
     loaded: bool,
     online: bool,
     updates_count: usize,
@@ -160,7 +166,7 @@ pub enum AppMsg {
     UpdateDB,
     LoadConfig(NixDataConfig),
     Close,
-    LoadError,
+    LoadError(AppError),
     Initialize(
         HashMap<String, AppData>,
         Vec<String>,
@@ -272,7 +278,12 @@ impl AsyncComponent for AppModel {
                 #[wrap(Some)]
                 set_content = &adw::NavigationPage {
                     #[wrap(Some)]
-                    set_child = if model.loaded {
+                    set_child = if model.error.is_some() {
+                        adw::ToolbarView {
+                            add_top_bar = &adw::HeaderBar {},
+                            set_content: Some(model.error_page.widget()),
+                        }
+                    } else if model.loaded {
                         adw::ToolbarView {
                             set_content: Some(&view_stack),
                         }
@@ -304,20 +315,6 @@ impl AsyncComponent for AppModel {
                     } else {
                         adw::ToolbarView {
                             add_top_bar = &adw::HeaderBar {},
-                            adw::StatusPage {
-                                set_icon_name: Some("horizontal-arrows-disabled-symbolic"),
-                                set_title: &gettext("No internet connection"),
-                                set_description: Some(&gettext("Please connect to the internet")),
-                                gtk::Button {
-                                    add_css_class: "pill",
-                                    set_halign: gtk::Align::Center,
-                                    set_icon_name: "arrow-circular-top-right-symbolic",
-                                    set_label: &gettext("Refresh"),
-                                    connect_clicked[sender] => move |_| {
-                                        sender.input(AppMsg::TryLoad);
-                                    },
-                                },
-                            },
                         }
                     },
                 },
@@ -406,6 +403,7 @@ impl AsyncComponent for AppModel {
                 sender1.input(AppMsg::CheckNetwork);
             } else {
                 *ONLINE_STATE.write() = false;
+                sender1.input(AppMsg::LoadError(AppError::NoInternet))
             }
         });
 
@@ -541,6 +539,13 @@ impl AsyncComponent for AppModel {
             .launch(root.clone().into())
             .forward(sender.input_sender(), identity);
 
+        let error_page =
+            AppErrorModel::builder()
+                .launch(())
+                .forward(sender.input_sender(), |message| match message {
+                    AppErrorOutput::Retry => AppMsg::TryLoad,
+                });
+
         let mut model = AppModel {
             navigation: adw::NavigationSplitView::new(),
             mainwindow: root.clone(),
@@ -579,6 +584,8 @@ impl AsyncComponent for AppModel {
             rebuild,
             welcomepage,
             preferencespage,
+            error_page,
+            error: None,
             loaded: false,
             online: false,
             updates_count: 0,
@@ -778,8 +785,11 @@ impl AsyncComponent for AppModel {
             AppMsg::Close => {
                 relm4::main_application().quit();
             }
-            AppMsg::LoadError => {
+            AppMsg::LoadError(error) => {
+                self.error = Some(error.clone());
                 self.busy = false;
+
+                self.error_page.emit(AppErrorInput::SetError(error));
             }
             AppMsg::ShowPreferences => {
                 // Reload config from file before showing preferences
@@ -1500,6 +1510,13 @@ impl AsyncComponent for AppModel {
             }
             AppAsyncMsg::SetNetwork(online) => {
                 self.online = online;
+                if online {
+                    self.error = None;
+                } else {
+                    sender
+                        .input_sender()
+                        .emit(AppMsg::LoadError(AppError::NoInternet));
+                }
                 self.update_page.emit(UpdatePageMsg::UpdateOnline(online));
             }
         }

@@ -12,6 +12,7 @@ use std::{collections::HashMap, env, path::Path};
 use crate::{
     ui::{
         category::components::categories::PkgCategory,
+        error::AppError,
         window::{AppMsg, SystemPkgs},
     },
     utils::packages::{AppData, appsteamdata},
@@ -63,7 +64,7 @@ impl Worker for WindowAsyncHandler {
                             Ok(p) => p,
                             Err(e) => {
                                 error!("Error getting NixOS pkgs: {}", e);
-                                let _ = sender.output(AppMsg::LoadError);
+                                let _ = sender.output(AppMsg::LoadError(AppError::PackageDbFetch));
                                 return;
                             }
                         }
@@ -72,7 +73,7 @@ impl Worker for WindowAsyncHandler {
                             Ok(p) => p,
                             Err(e) => {
                                 error!("Error getting nixpkgs: {}", e);
-                                let _ = sender.output(AppMsg::LoadError);
+                                let _ = sender.output(AppMsg::LoadError(AppError::PackageDbFetch));
                                 return;
                             }
                         }
@@ -82,7 +83,7 @@ impl Worker for WindowAsyncHandler {
                         Ok(p) => p,
                         Err(e) => {
                             error!("Error connecting to pkgdb: {}", e);
-                            let _ = sender.output(AppMsg::LoadError);
+                            let _ = sender.output(AppMsg::LoadError(AppError::PackageDbFile));
                             return;
                         }
                     };
@@ -107,7 +108,7 @@ impl Worker for WindowAsyncHandler {
                         Ok(x) => x,
                         Err(e) => {
                             error!("Error getting pkglist: {}", e);
-                            let _ = sender.output(AppMsg::LoadError);
+                            let _ = sender.output(AppMsg::LoadError(AppError::SQL));
                             return;
                         }
                     };
@@ -122,7 +123,7 @@ impl Worker for WindowAsyncHandler {
                             Ok(x) => x,
                             Err(e) => {
                                 error!("Error getting package metadata: {}", e);
-                                let _ = sender.output(AppMsg::LoadError);
+                                let _ = sender.output(AppMsg::LoadError(AppError::SQL));
                                 return;
                             }
                         };
@@ -131,7 +132,7 @@ impl Worker for WindowAsyncHandler {
                         Err(e) => {
                             error!("Error getting appdata: {}\n
                             You need to build nixos-upstread-data first, by doing: nix build .#nixos-appstream-data", e);
-                            let _ = sender.output(AppMsg::LoadError);
+                            let _ = sender.output(AppMsg::LoadError(AppError::AppStreamData));
                             return;
                         }
                     };
@@ -513,7 +514,7 @@ impl Worker for WindowAsyncHandler {
                             Ok(p) => p,
                             Err(e) => {
                                 error!("Error getting NixOS pkgs: {}", e);
-                                let _ = sender.output(AppMsg::LoadError);
+                                let _ = sender.output(AppMsg::LoadError(AppError::PackageDbFetch));
                                 return;
                             }
                         }
@@ -522,7 +523,7 @@ impl Worker for WindowAsyncHandler {
                             Ok(p) => p,
                             Err(e) => {
                                 error!("Error getting nixpkgs: {}", e);
-                                let _ = sender.output(AppMsg::LoadError);
+                                let _ = sender.output(AppMsg::LoadError(AppError::PackageDbFetch));
                                 return;
                             }
                         }

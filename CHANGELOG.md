@@ -1,6 +1,7 @@
 ## Unreleased
 - other
   - [#79](https://git.oss.uzinfocom.uz/xinux/software-center/pulls/79): refactor(nix): migrate to flake-parts
+  - [#82](https://git.oss.uzinfocom.uz/xinux/software-center/pulls/82): feat: display error specific status pages
 
 - features
   - [#69](https://git.oss.uzinfocom.uz/xinux/software-center/pulls/69):

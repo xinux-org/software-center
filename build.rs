@@ -14,6 +14,7 @@ fn main() {
             "cross-small",
             "edit-find",
             "external-link",
+            "forbidden",
             "gamepad",
             "globe",
             "globe-alt2",

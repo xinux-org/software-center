@@ -1,5 +1,6 @@
 mod about;
 mod category;
+mod error;
 mod explore;
 mod installed;
 pub mod package;
