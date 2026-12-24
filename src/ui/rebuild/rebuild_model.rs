@@ -5,7 +5,6 @@ use sourceview5::prelude::*;
 
 use crate::ui::window::AppMsg;
 
-#[tracker::track]
 pub struct RebuildModel {
     hidden: bool,
     text: String,
@@ -45,9 +44,9 @@ impl SimpleComponent for RebuildModel {
         dialog = adw::Window {
             set_transient_for: Some(&parent_window),
             set_modal: true,
-            #[track(model.changed(RebuildModel::hidden()))]
+            #[watch]
             set_default_width: 700,
-            #[track(model.changed(RebuildModel::hidden()))]
+            #[watch]
             set_default_height: 500,//295),
             set_resizable: true,
             #[watch]
@@ -130,9 +129,9 @@ impl SimpleComponent for RebuildModel {
                             set_vscroll_policy: gtk::ScrollablePolicy::Minimum,
                             #[wrap(Some)]
                             set_buffer: outbuf = &sourceview5::Buffer {
-                                #[track(model.changed(RebuildModel::scheme()))]
+                                #[watch]
                                 set_style_scheme: model.scheme.as_ref(),
-                                #[track(model.changed(RebuildModel::text()))]
+                                #[watch]
                                 set_text: &model.text,
                             }
                         }
@@ -142,11 +141,11 @@ impl SimpleComponent for RebuildModel {
                     add_css_class: "dialog-action-area",
                     set_orientation: gtk::Orientation::Horizontal,
                     set_homogeneous: true,
-                    #[track(model.changed(RebuildModel::status()))]
+                    #[watch]
                     set_visible: model.status != RebuildStatus::Building,
                     gtk::Button {
                         set_label: &gettext("Close"),
-                        #[track(model.changed(RebuildModel::status()))]
+                        #[watch]
                         set_visible: model.status != RebuildStatus::Building,
                         connect_clicked[sender] => move |_| {
                             sender.input(RebuildMsg::Close)
@@ -192,7 +191,6 @@ impl SimpleComponent for RebuildModel {
             path: String::new(),
             flake: None,
             scheme: None,
-            tracker: 0,
         };
 
         let widgets = view_output!();
@@ -201,12 +199,11 @@ impl SimpleComponent for RebuildModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        self.reset();
         match msg {
             RebuildMsg::Show => {
-                self.update_hidden(|x| *x = false);
-                self.update_text(|x| x.clear());
-                self.set_status(RebuildStatus::Building);
+                self.hidden = false;
+                self.text.clear();
+                self.status = RebuildStatus::Building;
             }
             RebuildMsg::UpdateText(s) => {
                 info!("RebuildMsg::UpdateText({})", s);
@@ -215,25 +212,25 @@ impl SimpleComponent for RebuildModel {
                 } else {
                     format!("{}\n{}", self.text, s)
                 };
-                self.set_text(newtext);
+                self.text = newtext;
                 trace!("NEWTEXT: {}", self.text);
             }
             RebuildMsg::FinishSuccess => {
-                self.set_status(RebuildStatus::Success);
+                self.status = RebuildStatus::Success;
             }
             RebuildMsg::FinishError(msg) => {
                 if let Some(s) = msg {
-                    self.set_text(s)
+                    self.text = s;
                 }
-                self.update_hidden(|x| *x = false);
-                self.set_status(RebuildStatus::Error);
+                self.hidden = false;
+                self.status = RebuildStatus::Error;
             }
             RebuildMsg::Close => {
-                self.update_hidden(|x| *x = true);
-                self.update_text(|x| x.clear());
+                self.hidden = true;
+                self.text.clear();
             }
             RebuildMsg::SetScheme(scheme) => {
-                self.set_scheme(sourceview5::StyleSchemeManager::default().scheme(&scheme));
+                self.scheme = sourceview5::StyleSchemeManager::default().scheme(&scheme);
             }
             RebuildMsg::Quit => {
                 let _ = sender.output(AppMsg::Close);

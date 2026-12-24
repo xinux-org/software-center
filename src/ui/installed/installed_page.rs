@@ -18,19 +18,15 @@ use crate::ui::{
 
 use super::components::installed_item::{InstalledItem, InstalledItemModel, InstalledItemMsg};
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct InstalledPageModel {
     navigation: adw::NavigationView,
 
     system_package_type: SystemPkgs,
 
-    #[tracker::no_eq]
     installeduserlist: FactoryVecDeque<InstalledItemModel>,
-    #[tracker::no_eq]
     installedsystemlist: FactoryVecDeque<InstalledItemModel>,
 
-    #[tracker::no_eq]
     package_page: Option<AsyncController<PackagePageModel>>,
 }
 
@@ -173,7 +169,6 @@ impl SimpleComponent for InstalledPageModel {
                     },
                 ),
             package_page: None,
-            tracker: 0,
         };
 
         let installeduserlist = model.installeduserlist.widget();
@@ -187,7 +182,6 @@ impl SimpleComponent for InstalledPageModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        self.reset();
         match msg {
             InstalledPageMsg::UpdateInstalledPackages {
                 system_packages,
@@ -206,7 +200,7 @@ impl SimpleComponent for InstalledPageModel {
                 }
             }
             InstalledPageMsg::UpdatePkgTypes(system_package_type) => {
-                self.set_system_package_type(system_package_type)
+                self.system_package_type = system_package_type;
             }
             InstalledPageMsg::OpenRow(row, pkgtype) => match pkgtype {
                 InstallType::User => {
@@ -232,7 +226,7 @@ impl SimpleComponent for InstalledPageModel {
                     })
                     .forward(sender.output_sender(), identity);
                 self.navigation.push(package_page.widget());
-                self.set_package_page(Some(package_page));
+                self.package_page = Some(package_page);
             }
             InstalledPageMsg::Remove(item) => {
                 let work = WorkPackage {

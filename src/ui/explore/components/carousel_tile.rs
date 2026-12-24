@@ -16,7 +16,6 @@ use relm4::{
 
 use crate::APPINFO;
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct CarouselTileModel {
     package: String,
@@ -221,8 +220,6 @@ impl FactoryComponent for CarouselTileModel {
             color_dark: init.color_dark,
             color_light: init.color_light,
             css,
-
-            tracker: 0,
         }
     }
 
@@ -253,7 +250,7 @@ impl FactoryComponent for CarouselTileModel {
                 } else {
                     &self.color_light
                 };
-                self.set_css(format!("background-color: {color};"));
+                self.css = format!("background-color: {color};");
             }
             CarouselTileInput::OpenPackagePage => {
                 sender.output(CarouselTileOutput::OpenPackagePage(self.package.clone()));
@@ -263,8 +260,8 @@ impl FactoryComponent for CarouselTileModel {
 
     fn update_cmd(&mut self, message: Self::CommandOutput, _sender: FactorySender<Self>) {
         match message {
-            CarouselTileCommandOutput::SetScreenshot(path) => self.set_screenshot(Some(path)),
-            CarouselTileCommandOutput::SetError => self.set_error(true),
+            CarouselTileCommandOutput::SetScreenshot(path) => self.screenshot = Some(path),
+            CarouselTileCommandOutput::SetError => self.error = true,
         }
     }
 }

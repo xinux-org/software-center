@@ -21,7 +21,6 @@ use crate::ui::{
 
 use super::components::carousel::{CarouselModel, CarouselOutput};
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct ExplorePageModel {
     navigation: adw::NavigationView,
@@ -29,13 +28,10 @@ pub struct ExplorePageModel {
     system_pkg_type: SystemPkgs,
     config: NixDataConfig,
 
-    #[tracker::no_eq]
     recommended_apps: FactoryVecDeque<PkgTile>,
 
-    #[tracker::no_eq]
     featured_carousel: Controller<CarouselModel>,
 
-    #[tracker::no_eq]
     package_page: Option<AsyncController<PackagePageModel>>,
 }
 
@@ -144,8 +140,6 @@ impl SimpleComponent for ExplorePageModel {
             featured_carousel,
 
             package_page: None,
-
-            tracker: 0,
         };
 
         let recommended_box = model.recommended_apps.widget();
@@ -160,7 +154,6 @@ impl SimpleComponent for ExplorePageModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        self.reset();
         match msg {
             ExplorePageMsg::OpenPackage(package) => {
                 let package_page = PackagePageModel::builder()
@@ -170,7 +163,7 @@ impl SimpleComponent for ExplorePageModel {
                     })
                     .forward(sender.output_sender(), identity);
                 self.navigation.push(package_page.widget());
-                self.set_package_page(Some(package_page));
+                self.package_page = Some(package_page);
             }
 
             ExplorePageMsg::UpdateInstalledPackages {

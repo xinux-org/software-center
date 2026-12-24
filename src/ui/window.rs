@@ -80,16 +80,12 @@ pub static NIX_DATA_CONFIG_STATE: SharedState<NixDataConfig> = SharedState::new(
 
 pub static ONLINE_STATE: SharedState<bool> = SharedState::new();
 
-#[tracker::track]
 pub struct AppModel {
     navigation: adw::NavigationSplitView,
     mainwindow: adw::ApplicationWindow,
     config: NixDataConfig,
-    #[tracker::no_eq]
     windowloading: WorkerController<WindowAsyncHandler>,
-    #[tracker::no_eq]
     busy: bool,
-    // #[tracker::no_eq]
     // pkgs: HashMap<String, Package>,
     // syspkgs: HashMap<String, String>,
     // profilepkgs: Option<HashMap<String, String>>,
@@ -102,54 +98,33 @@ pub struct AppModel {
     category_apps_recommended: HashMap<PkgCategory, Vec<String>>,
     category_apps_all: HashMap<PkgCategory, Vec<String>>,
 
-    #[tracker::no_eq]
     search_page: Controller<SearchPageModel>,
 
-    #[tracker::no_eq]
     preferencespage: Controller<PreferencesPageModel>,
-    #[tracker::no_eq]
     explore_page: Controller<ExplorePageModel>,
 
-    #[tracker::no_eq]
     category_audio_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_development_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_games_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_graphics_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_web_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_video_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_education_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_science_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_office_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_network_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_system_page: Controller<CategoryPageModel>,
-    #[tracker::no_eq]
     category_utility_page: Controller<CategoryPageModel>,
 
-    #[tracker::no_eq]
     installed_page: Controller<InstalledPageModel>,
-    #[tracker::no_eq]
     update_page: AsyncController<UpdatePageModel>,
 
-    #[tracker::no_eq]
     package_page: Option<AsyncController<PackagePageModel>>,
     viewstack: adw::ViewStack,
     installedpagebusy: Vec<(String, InstallType)>,
-    #[tracker::no_eq]
     rebuild: Controller<RebuildModel>,
-    #[tracker::no_eq]
     welcomepage: Controller<WelcomeModel>,
 
-    #[tracker::no_eq]
     error_page: Controller<AppErrorModel>,
 
     error: Option<AppError>,
@@ -589,7 +564,6 @@ impl AsyncComponent for AppModel {
             loaded: false,
             online: false,
             updates_count: 0,
-            tracker: 0,
         };
 
         {
@@ -729,7 +703,6 @@ impl AsyncComponent for AppModel {
         sender: AsyncComponentSender<Self>,
         _root: &Self::Root,
     ) {
-        self.reset();
         match msg {
             AppMsg::TryLoad => {
                 self.busy = true;
@@ -879,12 +852,12 @@ impl AsyncComponent for AppModel {
             ) => {
                 info!("AppMsg::Initialize");
 
-                self.set_loaded(true);
+                self.loaded = true;
 
-                self.set_appdata(app_data);
-                self.set_recommended_apps(recommended_apps);
-                self.set_category_apps_recommended(category_apps_recommended);
-                self.set_category_apps_all(category_apps_all);
+                self.appdata = app_data;
+                self.recommended_apps = recommended_apps;
+                self.category_apps_recommended = category_apps_recommended;
+                self.category_apps_all = category_apps_all;
 
                 self.update_page
                     .emit(UpdatePageMsg::UpdateConfig(self.config.clone()));
@@ -1166,8 +1139,7 @@ impl AsyncComponent for AppModel {
 
                     installedsystemitems.sort_by_key(|a| a.name.to_lowercase());
                     let total_updates = updateuseritems.len() + updatesystemitems.len();
-                    // let total_updates = 5; // testing
-                    self.set_updates_count(total_updates);
+                    self.updates_count = total_updates;
 
                     // Update the updates page tab title with badge
                     if let Some(updates_child) = self.viewstack.child_by_name("updates") {

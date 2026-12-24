@@ -26,7 +26,6 @@ pub struct CategoryPageInit {
     pub system_packages_type: SystemPkgs,
 }
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct CategoryPageModel {
     navigation: adw::NavigationView,
@@ -34,12 +33,9 @@ pub struct CategoryPageModel {
     system_packages_type: SystemPkgs,
 
     category: PkgCategory,
-    #[tracker::no_eq]
     recommended_apps: FactoryVecDeque<CategoryTile>,
-    #[tracker::no_eq]
     all_apps: FactoryVecDeque<CategoryTile>,
 
-    #[tracker::no_eq]
     package_page: Option<AsyncController<PackagePageModel>>,
 
     busy: bool,
@@ -93,7 +89,7 @@ impl Component for CategoryPageModel {
                         set_hexpand: true,
                         set_hscrollbar_policy: gtk::PolicyType::Never,
                         set_vscrollbar_policy: gtk::PolicyType::Automatic,
-                        #[track(model.changed(CategoryPageModel::category()))]
+                        #[watch]
                         set_vadjustment: gtk::Adjustment::NONE,
                         adw::Clamp {
                             set_maximum_size: 1450,
@@ -202,7 +198,6 @@ impl Component for CategoryPageModel {
             all_apps,
             package_page: None,
             busy: false,
-            tracker: 0,
         };
 
         let recommended_apps_factory = model.recommended_apps.widget();
@@ -216,7 +211,6 @@ impl Component for CategoryPageModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, _root: &Self::Root) {
-        self.reset();
         match msg {
             CategoryPageMsg::OpenPackage(package) => {
                 let package_page = PackagePageModel::builder()
@@ -226,7 +220,7 @@ impl Component for CategoryPageModel {
                     })
                     .forward(sender.output_sender(), identity);
                 self.navigation.push(package_page.widget());
-                self.set_package_page(Some(package_page));
+                self.package_page = Some(package_page);
             }
 
             CategoryPageMsg::UpdatePackages(recommended_apps, all_apps) => {

@@ -20,7 +20,6 @@ pub struct SearchItem {
     pub installedsystem: bool,
 }
 
-#[tracker::track]
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct SearchItemModel {
     pub item: SearchItem,
@@ -166,6 +165,6 @@ impl FactoryComponent for SearchItemModel {
             installedsystem: parent.installedsystem,
         };
 
-        Self { item, tracker: 0 }
+        Self { item }
     }
 }

@@ -19,7 +19,6 @@ use crate::ui::{
 
 use super::components::search_item::{SearchItem, SearchItemModel};
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct SearchPageModel {
     navigation: adw::NavigationView,
@@ -32,10 +31,8 @@ pub struct SearchPageModel {
     search_text: String,
     searching: bool,
 
-    #[tracker::no_eq]
     search_results: FactoryVecDeque<SearchItemModel>,
 
-    #[tracker::no_eq]
     package_page: Option<AsyncController<PackagePageModel>>,
 }
 
@@ -185,20 +182,18 @@ impl Component for SearchPageModel {
                 .launch(gtk::ListBox::new())
                 .detach(),
             package_page: None,
-            tracker: 0,
         };
 
         let search_results_factory = model.search_results.widget();
 
         let widgets = view_output!();
 
-        model.set_navigation(widgets.navigation.clone());
+        model.navigation = widgets.navigation.clone();
 
         ComponentParts { model, widgets }
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, _root: &Self::Root) {
-        self.reset();
         match msg {
             SearchPageMsg::Search(search_text) => {
                 debug!("SearchPageMsg::Search({search_text})");
@@ -208,13 +203,13 @@ impl Component for SearchPageModel {
 
                 if search_text.len() < 2 {
                     debug!("search text '{search_text}' is too short - not searching");
-                    self.set_searching(false);
-                    self.set_search_text(String::new());
+                    self.searching = false;
+                    self.search_text = String::new();
                     self.search_results.guard().clear();
                 } else {
                     debug!("searching for '{search_text}'...");
-                    self.set_searching(true);
-                    self.set_search_text(search_text.clone());
+                    self.searching = true;
+                    self.search_text = search_text.clone();
 
                     sender.command(move |output_sender, shutdown| {
                         shutdown
@@ -248,7 +243,7 @@ impl Component for SearchPageModel {
                     })
                     .forward(sender.output_sender(), identity);
                 self.navigation.push(package_page.widget());
-                self.set_package_page(Some(package_page));
+                self.package_page = Some(package_page);
             }
             SearchPageMsg::UpdateInstalledPackages {
                 system_packages,
@@ -263,13 +258,13 @@ impl Component for SearchPageModel {
                     .map(|item| item.pkg.clone())
                     .collect::<HashSet<_>>();
 
-                self.set_installed_system_packages(system_packages.clone());
-                self.set_installed_user_packages(user_packages.clone());
+                self.installed_system_packages = system_packages.clone();
+                self.installed_user_packages = user_packages.clone();
 
                 let mut guard = self.search_results.guard();
 
                 for item_model in guard.iter_mut() {
-                    let item = item_model.get_mut_item();
+                    let item = &mut item_model.item;
                     item.installedsystem = system_packages.contains(&item.pkg);
                     item.installeduser = user_packages.contains(&item.pkg);
                 }
@@ -297,7 +292,7 @@ impl Component for SearchPageModel {
                         guard.push_back(item);
                     }
                     guard.drop();
-                    self.set_searching(false);
+                    self.searching = false;
                 }
                 {
                     debug!(

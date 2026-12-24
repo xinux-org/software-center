@@ -13,10 +13,8 @@ use crate::ui::{
     window::{REBUILD_BROKER, SystemPkgs},
 };
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct InstallAsyncHandler {
-    #[tracker::no_eq]
     process: Option<JoinHandle<()>>,
     work: Option<WorkPackage>,
     config: NixDataConfig,
@@ -55,12 +53,10 @@ impl Worker for InstallAsyncHandler {
             },
             pid: None,
             syspkgs: params.syspkgs,
-            tracker: 0,
         }
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        self.reset();
         match msg {
             InstallAsyncHandlerMsg::SetConfig(config) => {
                 self.config = config;
