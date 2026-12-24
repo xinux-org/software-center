@@ -56,7 +56,6 @@ use super::components::{
     screenshot::ScreenshotItem,
 };
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct PackagePageModel {
     config: NixDataConfig,
@@ -68,7 +67,6 @@ pub struct PackagePageModel {
     description: Option<String>,
     version: Option<String>,
 
-    #[tracker::no_eq]
     urls: Vec<LinkItemInit>,
     screenshot_urls: Vec<String>,
 
@@ -83,18 +81,12 @@ pub struct PackagePageModel {
 
     system_package_type: SystemPkgs,
 
-    #[tracker::no_eq]
     icon: gtk::Image,
-    #[tracker::no_eq]
     screenshots: FactoryVecDeque<ScreenshotItem>,
-    #[tracker::no_eq]
     links: FactoryVecDeque<LinkItem>,
-    #[tracker::no_eq]
     latest_release: FactoryVecDeque<ReleaseItem>,
-    #[tracker::no_eq]
     install_worker: WorkerController<InstallAsyncHandler>,
 
-    #[tracker::no_eq]
     releases_dialog: Option<Connector<ReleasesDialog>>,
 
     toast_overlay: adw::ToastOverlay,
@@ -1039,7 +1031,6 @@ impl AsyncComponent for PackagePageModel {
             work_queue: HashSet::new(),
             launchable: None,
             online,
-            tracker: 0,
         };
 
         let package_db = &PACKAGES_DB_STATE.read().packages_db;
@@ -1256,7 +1247,6 @@ impl AsyncComponent for PackagePageModel {
         sender: AsyncComponentSender<Self>,
         root: &Self::Root,
     ) {
-        self.reset();
         match msg {
             PackageMessage::UpdateConfig(config) => {
                 self.config = config.clone();
@@ -1281,12 +1271,12 @@ impl AsyncComponent for PackagePageModel {
                     .map(|item| item.pkg.to_string())
                     .collect::<HashSet<_>>();
 
-                self.set_installed_system_packages(system_packages);
-                self.set_installed_user_packages(user_packages);
-                self.set_installed_packages(match self.install_type {
+                self.installed_system_packages = system_packages;
+                self.installed_user_packages = user_packages;
+                self.installed_packages = match self.install_type {
                     InstallType::System => self.installed_system_packages.clone(),
                     InstallType::User => self.installed_user_packages.clone(),
-                });
+                };
             }
             PackageMessage::UpdateAppData(app_data) => {
                 if let Some(app_data) = app_data {
@@ -1374,9 +1364,8 @@ impl AsyncComponent for PackagePageModel {
                                 .output()
                             && o.status.success()
                         {
-                            self.set_launchable(Some(Launch::TerminalApp(
-                                self.package_name.to_string(),
-                            )))
+                            self.launchable =
+                                Some(Launch::TerminalApp(self.package_name.to_string()));
                         }
                     }
                     PackageAction::Remove => {
@@ -1501,11 +1490,11 @@ impl AsyncComponent for PackagePageModel {
                 launchterm(&cmd);
             }
             PackageMessage::SetInstallType(t) => {
-                self.set_installed_packages(match t {
+                self.installed_packages = match t {
                     InstallType::System => self.installed_system_packages.clone(),
                     InstallType::User => self.installed_user_packages.clone(),
-                });
-                self.set_install_type(t.clone());
+                };
+                self.install_type = t.clone();
                 let _ = state::update_state(|state| state.install_type = Some(t));
             }
             PackageMessage::AddToQueue(work) => {
@@ -1516,7 +1505,7 @@ impl AsyncComponent for PackagePageModel {
                 }
             }
             PackageMessage::UpdateOnline(online) => {
-                self.set_online(online);
+                self.online = online;
             }
             PackageMessage::ShowReleases => {
                 self.releases_dialog
@@ -1702,8 +1691,9 @@ fn apply_appstream_data(
     {
         model.description = Some(html_to_pango(description));
     }
+    {
+        let mut icon = &model.icon;
 
-    model.update_icon(|icon| {
         let app_icon = data
             .icon
             .as_ref()
@@ -1723,7 +1713,7 @@ fn apply_appstream_data(
         } else {
             icon.set_icon_name(Some("package-x-generic"));
         }
-    });
+    }
 
     if let Some(app_screenshots) = &data.screenshots {
         let mut screenshot_urls = vec![];
@@ -1753,13 +1743,13 @@ fn apply_appstream_data(
 
         model.screenshot_urls = screenshot_urls.clone();
 
-        model.update_screenshots(|screenshots| {
-            let mut guard = screenshots.guard();
+        {
+            let mut guard = model.screenshots.guard();
             guard.clear();
             for _ in &screenshot_urls {
                 guard.push_back(());
             }
-        });
+        }
 
         load_screenshots(sender, &model.package, screenshot_urls.clone());
     }

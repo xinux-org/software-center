@@ -11,10 +11,8 @@ use crate::ui::{
     window::{REBUILD_BROKER, SystemPkgs},
 };
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct UpdateAsyncHandler {
-    #[tracker::no_eq]
     process: Option<JoinHandle<()>>,
     config: NixDataConfig,
     syspkgs: SystemPkgs,
@@ -63,7 +61,6 @@ impl Worker for UpdateAsyncHandler {
                 generations: None,
             },
             syspkgs: params.syspkgs,
-            tracker: 0,
         }
     }
 

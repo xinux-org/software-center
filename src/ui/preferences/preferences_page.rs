@@ -10,16 +10,13 @@ use std::path::{Path, PathBuf};
 
 use crate::ui::window::AppMsg;
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct PreferencesPageModel {
     configpath: Option<PathBuf>,
     flake: Option<PathBuf>,
     flakearg: Option<String>,
     flake_pending: bool,
-    #[tracker::no_eq]
     open_dialog: Controller<OpenDialog>,
-    #[tracker::no_eq]
     flake_file_dialog: Controller<OpenDialog>,
 }
 
@@ -106,7 +103,7 @@ impl Component for PreferencesPageModel {
                                     glib::Propagation::Proceed
                                 }
                             } @switched,
-                            #[track(model.changed(PreferencesPageModel::flake()))]
+                            #[watch]
                             #[block_signal(switched)]
                             set_state: model.flake.is_some()
                         }
@@ -164,7 +161,7 @@ impl Component for PreferencesPageModel {
                                     Some(text)
                                 }}));
                         } @flakeentry,
-                        #[track(model.changed(PreferencesPageModel::flake()))]
+                        #[watch]
                         #[block_signal(flakeentry)]
                         set_text: model.flakearg.as_ref().unwrap_or(&String::new())
                     }
@@ -198,7 +195,6 @@ impl Component for PreferencesPageModel {
             flake_pending: false,
             open_dialog,
             flake_file_dialog,
-            tracker: 0,
         };
 
         let widgets = view_output!();
@@ -208,19 +204,18 @@ impl Component for PreferencesPageModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, root: &Self::Root) {
-        self.reset();
         match msg {
             PreferencesPageMsg::Show(config) => {
                 self.configpath = config.systemconfig.as_ref().map(PathBuf::from);
-                self.set_flake(config.flake.as_ref().map(PathBuf::from));
-                self.set_flakearg(config.flakearg);
+                self.flake = config.flake.as_ref().map(PathBuf::from);
+                self.flakearg = config.flakearg;
 
                 let window = relm4::main_application().active_window();
                 root.present(window.as_ref());
             }
             PreferencesPageMsg::Open => self.open_dialog.emit(OpenDialogMsg::Open),
             PreferencesPageMsg::OpenFlake => {
-                self.set_flake_pending(true);
+                self.flake_pending = true;
                 self.flake_file_dialog.emit(OpenDialogMsg::Open);
             }
             PreferencesPageMsg::SetConfigPath(path) => {
@@ -235,9 +230,9 @@ impl Component for PreferencesPageModel {
             PreferencesPageMsg::SetFlakePath(path) => {
                 log::info!("Setting flake path: {:?}", path);
                 self.flake = path.clone();
-                self.set_flake_pending(false);
+                self.flake_pending = false;
                 if path.is_none() {
-                    self.set_flakearg(None);
+                    self.flakearg = None;
                 }
                 sender.input(PreferencesPageMsg::ModifyFlake)
             }
@@ -262,7 +257,7 @@ impl Component for PreferencesPageModel {
             }
             PreferencesPageMsg::CancelFlakeSelection => {
                 log::info!("Flake selection cancelled, reverting to previous state");
-                self.set_flake_pending(false);
+                self.flake_pending = false;
             }
             _ => {}
         }

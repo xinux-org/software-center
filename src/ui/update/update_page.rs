@@ -32,7 +32,6 @@ use super::{
 
 pub static UNAVAILABLE_BROKER: MessageBroker<UnavailableDialogMsg> = MessageBroker::new();
 
-#[tracker::track]
 #[derive(Debug)]
 pub struct UpdatePageModel {
     navigation: adw::NavigationView,
@@ -40,17 +39,12 @@ pub struct UpdatePageModel {
     config: NixDataConfig,
     system_packages_type: SystemPkgs,
 
-    #[tracker::no_eq]
     updateuserlist: FactoryVecDeque<UpdateItemModel>,
-    #[tracker::no_eq]
     updatesystemlist: FactoryVecDeque<UpdateItemModel>,
     channelupdate: Option<(String, String)>,
-    #[tracker::no_eq]
     updateworker: WorkerController<UpdateAsyncHandler>,
-    #[tracker::no_eq]
     unavailabledialog: Controller<UnavailableDialogModel>,
 
-    #[tracker::no_eq]
     package_page: Option<AsyncController<PackagePageModel>>,
 
     online: bool,
@@ -282,7 +276,6 @@ impl SimpleAsyncComponent for UpdatePageModel {
             unavailabledialog,
             package_page: None,
             online,
-            tracker: 0,
         };
 
         let updateuserlist = model.updateuserlist.widget();
@@ -296,7 +289,6 @@ impl SimpleAsyncComponent for UpdatePageModel {
     }
 
     async fn update(&mut self, msg: Self::Input, sender: AsyncComponentSender<Self>) {
-        self.reset();
         match msg {
             UpdatePageMsg::UpdateConfig(config) => {
                 self.config = config;
@@ -351,7 +343,7 @@ impl SimpleAsyncComponent for UpdatePageModel {
                     })
                     .forward(sender.output_sender(), identity);
                 self.navigation.push(package_page.widget());
-                self.set_package_page(Some(package_page));
+                self.package_page = Some(package_page);
             }
             UpdatePageMsg::UpdateSystem => {
                 let online = check_online().await;
@@ -486,7 +478,7 @@ impl SimpleAsyncComponent for UpdatePageModel {
                 REBUILD_BROKER.send(RebuildMsg::FinishError(None));
             }
             UpdatePageMsg::UpdateOnline(online) => {
-                self.set_online(online);
+                self.online = online;
             }
             UpdatePageMsg::Noop => {}
         }

@@ -8,15 +8,12 @@ use std::path::{Path, PathBuf};
 
 use crate::ui::window::AppMsg;
 
-#[tracker::track]
 pub struct WelcomeModel {
     hidden: bool,
     confpath: Option<PathBuf>,
     flake: bool,
     flakepath: Option<PathBuf>,
-    #[tracker::no_eq]
     conf_dialog: Controller<OpenDialog>,
-    #[tracker::no_eq]
     flake_dialog: Controller<OpenDialog>,
 }
 
@@ -205,7 +202,6 @@ impl SimpleComponent for WelcomeModel {
             flakepath: None,
             conf_dialog,
             flake_dialog,
-            tracker: 0,
         };
 
         let widgets = view_output!();
@@ -216,7 +212,6 @@ impl SimpleComponent for WelcomeModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        self.reset();
         match msg {
             WelcomeMsg::Show => {
                 self.hidden = false;
@@ -239,18 +234,18 @@ impl SimpleComponent for WelcomeModel {
             }
             WelcomeMsg::UpdateConfPath(s) => {
                 info!("Set configuration path to {}", s.to_string_lossy());
-                self.set_confpath(Some(s));
+                self.confpath = Some(s);
             }
             WelcomeMsg::UpdateFlakePath(s) => {
                 info!("Set flake path to {}", s.to_string_lossy());
-                self.set_flakepath(Some(s));
+                self.flakepath = Some(s);
             }
             WelcomeMsg::ClearConfPath => {
-                self.set_confpath(None);
+                self.confpath = None;
             }
             WelcomeMsg::ClearFlakePath => {
                 info!("Clear flake path");
-                self.set_flakepath(None);
+                self.flakepath = None;
             }
             WelcomeMsg::OpenConf => self.conf_dialog.emit(OpenDialogMsg::Open),
             WelcomeMsg::OpenFlake => self.flake_dialog.emit(OpenDialogMsg::Open),
