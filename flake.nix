@@ -66,7 +66,7 @@
             default = config.packages.nix-software-center;
             nix-software-center = pkgs.stdenv.mkDerivation {
               pname = "nix-software-center";
-              version = "0.5.0";
+              version = "0.5.1";
 
               src = [ ./. ];
 

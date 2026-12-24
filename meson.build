@@ -1,7 +1,7 @@
 project(
   'nix-software-center',
   'rust',
-  version: '0.5.0',
+  version: '0.5.1',
   meson_version: '>= 1.9',
   license: 'GPL-3.0',
 )
