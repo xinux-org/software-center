@@ -72,7 +72,7 @@
 
               cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
                 src = ./.;
-                hash = "sha256-aME6dOWhqQWvRT+9pW8J2XoD/XCkYUCF3PHzISOvT4U=";
+                hash = "sha256-Zl+W0e0vt9kLgh3CK8YHttVwzXdof6jJRdolbR6GRU8=";
               };
 
               nativeBuildInputs =
